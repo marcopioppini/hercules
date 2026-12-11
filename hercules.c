@@ -660,7 +660,7 @@ static u64 parse_pkt_fast_path_multibuf(const void *pkt_data[3],
 		offset = *(int *)pkt_data[0];
 	}
 	if (offset > length) {
-		debug_printf("Offset past end of packet (fragmented?)");
+		debug_printf("Offset (%lld) past end of packet (%lld) (fragmented?)", offset, length);
 		return 0;
 	}
 	if (offset > pkt_descs[0]->len) {
@@ -829,7 +829,13 @@ static const char *parse_pkt(const struct hercules_server *server,
 		return NULL;
 	}
 	const struct udphdr *udph = (const struct udphdr *)(pkt + offset);
-	if(udph->dest != htons(SCION_ENDHOST_PORT)) {
+  if (
+    // We accept the endhost port
+    (udph->dest != htons(SCION_ENDHOST_PORT)) &&
+    // or underlay port == scion port (for dispatcherless BRs).
+    (ntohs(udph->dest) < server->config.port_min ||
+     ntohs(udph->dest) >
+       (server->config.port_max))) {
 		debug_printf("not to SCION endhost port: %u", ntohs(udph->dest));
 		return NULL;
 	}
