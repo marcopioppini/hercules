@@ -3620,10 +3620,12 @@ static void tx_update_paths(struct hercules_server *server, int s, u64 now) {
 			return;
 		}
 		debug_printf("received %d paths", n_paths);
-		if (n_paths == 0) {
-			quit_session(session_tx, SESSION_ERROR_NO_PATHS);
-			return;
-		}
+    if (n_paths == 0) {
+      debug_printf("Sticking to the old path set for now...");
+      session_tx->last_path_update =
+        session_tx->last_path_update + 60e9 * 1;  // try again in 1 minute
+      return;
+    }
 
 		struct path_set *new_pathset = calloc(1, sizeof(*new_pathset));
 		if (new_pathset == NULL) {
