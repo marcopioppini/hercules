@@ -100,7 +100,10 @@ func (ptd *PathsToDestination) choosePaths() bool {
 		return false
 	}
 
-	ptd.chooseNewPaths(availablePaths)
+	if !ptd.chooseNewPaths(availablePaths) {
+		log.Error(fmt.Sprintf("no usable path set to destination %s", ptd.dst.hostAddr.IA.String()))
+		return false
+	}
 
 	if ptd.pm.payloadLen == 0 {
 		// No payloadlen set yet, we set it to the maximum that all selected paths and interfaces support
@@ -184,10 +187,17 @@ func (ptd *PathsToDestination) chooseNewPaths(availablePaths []PathWithInterface
 
 	log.Info(fmt.Sprintf("[Destination %s] using %d paths:", ptd.dst.hostAddr.IA, len(pathSet)))
 	if len(pathSet) == 0 {
-		ptd.paths = []PathMeta{}
+		// Keep the slice allocated so a later successful lookup does not
+		// index into an empty path slice.
+		for i := range ptd.paths {
+			ptd.paths[i].enabled = false
+		}
 		return false
 	}
-	for i, _ := range ptd.paths {
+	if len(ptd.paths) < len(pathSet) {
+		ptd.paths = append(ptd.paths, make([]PathMeta, len(pathSet)-len(ptd.paths))...)
+	}
+	for i := range ptd.paths {
 		// Ensures unused paths slots are not accidentally marked enabled if
 		// the number of paths has decreased since the last time
 		ptd.paths[i].enabled = false
