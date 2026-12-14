@@ -3137,6 +3137,9 @@ static void tx_send_p(void *arg) {
 			!session_state_is_running(session_tx->state)) {
 			continue;
 		}
+    // Read the path set (and publish our epoch) to avoid hanging the control
+    // thread.
+		pathset_read(session_tx->tx_state, args->id);
 		bool is_index_transfer = (session_tx->state == SESSION_STATE_RUNNING_IDX);
 		struct send_queue_unit unit;
 		int ret = send_queue_pop(session_tx->send_queue, &unit);
@@ -3620,10 +3623,12 @@ static void tx_update_paths(struct hercules_server *server, int s, u64 now) {
 			return;
 		}
 		debug_printf("received %d paths", n_paths);
-		if (n_paths == 0) {
-			quit_session(session_tx, SESSION_ERROR_NO_PATHS);
-			return;
-		}
+    if (n_paths == 0) {
+      debug_printf("Sticking to the old path set for now...");
+      session_tx->last_path_update =
+        session_tx->last_path_update + 60e9 * 1;  // try again in 1 minute
+      return;
+    }
 
 		struct path_set *new_pathset = calloc(1, sizeof(*new_pathset));
 		if (new_pathset == NULL) {
