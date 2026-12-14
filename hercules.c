@@ -1339,25 +1339,22 @@ static void rx_receive_batch(struct hercules_server *server,
 							 struct xsk_socket_info *xsk) {
 	u32 idx_rx = 0;
 
-	size_t rcvd = xsk_ring_cons__peek(&xsk->rx, BATCH_SIZE, &idx_rx);
-	if (!rcvd) {
+	size_t peeked = xsk_ring_cons__peek(&xsk->rx, BATCH_SIZE, &idx_rx);
+	if (!peeked) {
 		return;
 	}
 
 	u64 frame_addrs[BATCH_SIZE];
-	for (size_t i = 0; i < rcvd; i++) {
+	for (size_t i = 0; i < peeked; i++) {
+		size_t pkt_start = i;
 		const void *pkt_data[3] = {NULL, NULL, NULL};
 		const struct xdp_desc *pkt_descs[3] = {NULL, NULL, NULL};
 		u64 pkt_total_len = 0;
 		for (int f = 0; f < 3; f++) {
 			// For jumbo frames, our packet may consist of up to 3 fragments.
-			// In two cases this is not possible and we just drop the packet:
-			// XXX We currently just drop the packet if it is split across read batches, as
-			// the beginning and ending fragments of the packet may have been read by two
-			// different threads and we have no way of reconstructing it.
 			const struct xdp_desc *desc = xsk_ring_cons__rx_desc(&xsk->rx, idx_rx + i);
 			u64 addr = desc->addr;
-			assert(i < rcvd);
+			assert(i < peeked);
 			frame_addrs[i] = addr;
 			u32 len = desc->len;
 			/* debug_printf("frag len %u, opts %#x", len, desc->options); */
@@ -1367,10 +1364,16 @@ static void rx_receive_batch(struct hercules_server *server,
 			bool continues_in_next_frag = (desc->options & XDP_PKT_CONTD);
 			if (continues_in_next_frag) {
 				i++;
-				if (i >= rcvd) {
-				// packet continues in next batch (possibly another thread)
-				// XXX can we do something other than dropping this packet?
-					goto release;
+				if (i >= peeked) {
+					// The packet continues beyond this batch. Leave the
+					// whole packet in the RX ring: cancel the descriptors
+					// that peek() advanced the consumer cache by, then
+					// release only the complete packets before it. The
+					// next peek() will start with this packet.
+					xsk_ring_cons__cancel(&xsk->rx, peeked - pkt_start);
+					xsk_ring_cons__release(&xsk->rx, pkt_start);
+					submit_rx_frames(xsk->umem, frame_addrs, pkt_start);
+					return;
 				}
 				assert(f != 2 && "Packet consisting of more than 3 fragments?");
 			} else {
@@ -1433,9 +1436,8 @@ static void rx_receive_batch(struct hercules_server *server,
 		}
 		atomic_fetch_add(&session_rx->rx_npkts, 1);
 	}
-release:
-	xsk_ring_cons__release(&xsk->rx, rcvd);
-	submit_rx_frames(xsk->umem, frame_addrs, rcvd);
+	xsk_ring_cons__release(&xsk->rx, peeked);
+	submit_rx_frames(xsk->umem, frame_addrs, peeked);
 }
 
 // Prepare a file and memory mapping to receive a file.
