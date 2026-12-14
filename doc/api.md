@@ -44,3 +44,6 @@ Parameters:
 - `file`: Path to file (or directory)
 
 Returns: `OK exists size`, where `exists` is 1 if the file exists, 0 otherwise; `size` is the file's size in bytes. If `file` is a directory, `size` is the size of all regular files contained in the directory and its subdirectories.
+
+### `/alltransfers`: List all transfers
+Dumps information about all transfers in json format for use by dashboards/monitoring tools.
