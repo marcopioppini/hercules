@@ -3137,6 +3137,9 @@ static void tx_send_p(void *arg) {
 			!session_state_is_running(session_tx->state)) {
 			continue;
 		}
+    // Read the path set (and publish our epoch) to avoid hanging the control
+    // thread.
+		pathset_read(session_tx->tx_state, args->id);
 		bool is_index_transfer = (session_tx->state == SESSION_STATE_RUNNING_IDX);
 		struct send_queue_unit unit;
 		int ret = send_queue_pop(session_tx->send_queue, &unit);
