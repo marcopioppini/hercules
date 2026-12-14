@@ -42,6 +42,12 @@ int hercules_redirect_userspace(struct xdp_md *ctx)
 {
 	void *data = (void *)(long)ctx->data;
 	void *data_end = (void *)(long)ctx->data_end;
+  // Fragmented (jumbo-frame) packets could go beyond the end of the data buffer.
+  // We only care about the headers which should always be in the first buffer,
+  // but we don't check for that explicitly.
+  /* __u64 datalen = data_end - data; */
+  /* __u64 bufflen = bpf_xdp_get_buff_len(ctx); */
+  /* bpf_printk("Packet sizes %d / %d\n", datalen, bufflen); */
 	size_t min_len = sizeof(struct ether_header) +
 	                sizeof(struct iphdr) +
 	                sizeof(struct udphdr) +
@@ -71,11 +77,17 @@ int hercules_redirect_userspace(struct xdp_md *ctx)
 		return XDP_PASS; // not addressed to us (IP address)
 	}
 
-	// check if UDP port matches
-	const struct udphdr *udph = (const struct udphdr *)(iph + 1);
-	if(udph->uh_dport != htons(SCION_ENDHOST_PORT)) {
-		return XDP_PASS; // not addressed to us (UDP port)
-	}
+  // check if UDP port matches
+  const struct udphdr* udph = (const struct udphdr*)(iph + 1);
+  if (
+    // We accept the endhost port
+    (udph->uh_dport != htons(SCION_ENDHOST_PORT)) &&
+    // or underlay port == scion port (for dispatcherless BRs).
+    (ntohs(udph->uh_dport) < ntohs(addr->port) ||
+     ntohs(udph->uh_dport) >
+       (ntohs(addr->port) + 2 * HERCULES_CONCURRENT_SESSIONS))) {
+    return XDP_PASS;  // not addressed to us (UDP port)
+  }
 
 	// parse SCION header
 	const struct scionhdr *scionh = (const struct scionhdr *)(udph + 1);
